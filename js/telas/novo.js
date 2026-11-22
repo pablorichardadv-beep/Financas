@@ -1,5 +1,6 @@
 // Novo lançamento / edição. Rota: #/novo  ou  #/novo/<id>
-import { esc, ligarCampoValor } from '../ui.js';
+import { esc, ligarCampoValor, icone } from '../ui.js';
+import { interpretar } from '../assistente.js';
 import { abrirEditorCategoria } from './cadastros.js';
 import { num, hojeISO, dataRelativa, dataBR, mesNome, norm, novoId } from '../format.js';
 import * as D from '../domain.js';
@@ -8,6 +9,7 @@ import { abrirEditorCartao } from './cartoes.js';
 
 // quem abre o formulário (ex.: a tela do cartão) pode deixá-lo preparado para o próximo lançamento
 let preparo = null;
+let textoAssistente = '', msgAssistente = '';
 export const prepararNovo = (p) => { preparo = p; };
 
 const SIT = {
@@ -18,6 +20,7 @@ const SIT = {
 export default function novo(ctx, args) {
   const d = ctx.dados;
   const idEdicao = args[0] || null;
+  textoAssistente = ''; msgAssistente = '';
   const f = estadoInicial(d, idEdicao);
   // quem abriu o formulário (ex.: tela do cartão) pode pedir para voltar para ela depois de salvar
   const voltar = (!idEdicao && preparo && preparo.voltar) || null;
@@ -74,6 +77,9 @@ export default function novo(ctx, args) {
     const sits = SIT[t] || [];
     const corpo = [];
 
+    if (!idEdicao) corpo.push(`<form class="ass-barra" data-ass-form><label class="sr">Diga ou escreva o lançamento</label>
+      <input id="ass-txt" enterkeyhint="go" autocomplete="off" autocapitalize="sentences" placeholder="Diga ou escreva: gastei 80 no mercado" value="${esc(textoAssistente)}">
+      <button type="submit" aria-label="Preencher pelo texto">${icone.mic()}</button></form>${msgAssistente ? `<p class="nota ass-msg">${msgAssistente}</p>` : ''}`);
     corpo.push(`<div class="seg t-${t}" role="group" aria-label="Tipo de lançamento">
       ${['despesa', 'receita', 'transferencia'].map((x) => `<button data-tipo="${x}" class="${t === x ? 'on' : ''}" aria-pressed="${t === x}">${{ despesa: 'Despesa', receita: 'Receita', transferencia: 'Transferência' }[x]}</button>`).join('')}</div>`);
     corpo.push(`<div class="valor-box ${t}"><label for="valor">Valor</label><input id="valor" inputmode="numeric" autocomplete="off" value="R$ ${num(f.valor)}" aria-label="Valor em reais"></div>`);
@@ -198,7 +204,7 @@ export default function novo(ctx, args) {
     try {
       await ctx.gravar(ops.filter(Boolean));
       ctx.aviso(idEdicao ? 'Alterações salvas' : 'Lançamento salvo');
-      if (voltar) { voltar.aoSalvar?.(mesLista); ctx.ir(voltar.rota); } else { mostrarMesNaLista(mesLista); ctx.ir('lancamentos'); }
+      if (voltar) { voltar.aoSalvar?.(mesLista); ctx.ir(voltar.rota); } else { mostrarMesNaLista(mesLista, dados.cartao && dados.tipo === 'despesa' ? 'cartao' : dados.tipo !== 'transferencia' && dados.situacao !== 'pago' ? 'pend' : 'feitos'); ctx.ir('lancamentos'); }
     } catch (e) {
       msg.textContent = 'Não foi possível salvar: ' + e;
       raiz.querySelector('[data-salvar]').disabled = false;
@@ -207,6 +213,24 @@ export default function novo(ctx, args) {
 
   function ligar() {
     const q = (s) => raiz.querySelector(s);
+    q('[data-ass-form]')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      textoAssistente = q('#ass-txt').value;
+      const r = interpretar(textoAssistente, d, hojeISO());
+      if (r.tipo === 'lancamento') {
+        const x = r.rascunho;
+        Object.assign(f, { tipo: x.tipo, valor: x.valor, descricao: x.descricao, data: x.data, situacao: x.situacao, cartao: false, recorrente: false, parcelas: 1 });
+        if (x.tipo === 'transferencia') { f.conta_origem = x.conta_origem || f.conta_origem; f.conta_destino = x.conta_destino || f.conta_destino; f.origem_caixinha = null; f.destino_caixinha = null; }
+        else {
+          if (x.categoria) { f.categoria = x.categoria; f.catManual = true; }
+          if (x.cartao) { f.cartao = true; f.cartao_id = x.cartao_id || f.cartao_id || D.ultimoCartaoUsado(d); f.parcelas = x.parcelas || 1; }
+          else if (x.conta) { f.conta = x.conta; f.contaManual = true; }
+        }
+        msgAssistente = 'Entendi e preenchi abaixo. Confira e toque em <b>Salvar</b>.';
+      } else if (r.tipo === 'relatorio') msgAssistente = 'Isso parece uma pergunta. Faça no <a href="#/assistente"><b>Assistente</b></a>, que mostra o relatório.';
+      else msgAssistente = esc(r.mensagem);
+      redesenhar();
+    });
     raiz.querySelectorAll('[data-tipo]').forEach((b) => (b.onclick = () => {
       if (f.tipo === b.dataset.tipo) return;
       f.tipo = b.dataset.tipo;

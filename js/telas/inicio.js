@@ -18,32 +18,48 @@ export default function inicio(ctx) {
   const hoje = hojeISO();
   const mes = mesAtual();
   const g = D.saldoGeral(d);
-  const r = D.resumoMes(d, mes);
-  const ap = D.aPagarMes(d, mes, hoje);
-  const h = D.resumoHonorarios(d, hoje);
   const n = nomes(d);
   const semDados = d.contas.length === 0 && d.lancamentos.length === 0;
   const nome = D.primeiroNome(d.meta.nome);
   const ola = nome ? `Olá, ${esc(nome)}` : 'Olá!';
-
-  const ultimos = d.lancamentos
-    .map((l, i) => ({ l, i }))
-    .filter(({ l }) => D.estaPago(l) && l.data)
-    .sort((a, b) => b.l.data.localeCompare(a.l.data) || b.i - a.i)
-    .slice(0, 5)
-    .map(({ l }) => l);
 
   const refBackup = d.meta.ultimo_backup || d.meta.seed_aplicado;
   const dias = diasDesde(refBackup);
   const faixa = dias !== null && dias >= DIAS_SEM_BACKUP
     ? `<div class="faixa"><span>${d.meta.ultimo_backup ? `Último backup há ${dias} dias.` : 'Você ainda não fez backup.'} Seus dados só existem neste aparelho.</span><button data-backup>Fazer agora</button></div>` : '';
 
+  // "Precisa de você": avisos do dia com ícone e ação
+  const ICONE_PEND = (p) => (p.href.startsWith('#/cartao') ? 'cartao' : p.href.startsWith('#/honorarios') ? 'relogio' : p.href.startsWith('#/semcategoria') ? 'etiqueta' : p.href.startsWith('#/contas') ? 'cofre' : 'alerta');
   const pend = D.pendenciasHoje(d, hoje);
-  const faixaHoje = `<section class="card hoje" aria-label="O que precisa de você hoje"><h2>O que precisa de você hoje</h2>${pend.length
-    ? pend.map((p) => `<a class="pend ${p.nivel}" href="${p.href}"><i></i><span>${esc(p.texto)}</span><b>›</b></a>`).join('')
-    : '<p class="tudo-ok">Tudo em dia por aqui. Nada pendente hoje.</p>'}</section>`;
+  const linhaPend = (p) => {
+    const m = p.texto.match(/^(.*?)(: | \()(.*)$/);
+    const tit = m ? m[1] : p.texto;
+    const sub = m ? (m[2] === ' (' ? m[3].replace(/\)$/, '') : m[3]) : '';
+    const pagar = p.href.startsWith('#/cartao') && /vence|venceu/.test(p.texto);
+    return `<a class="pend ${p.nivel}" href="${p.href}"><span class="ic-box ${p.nivel === 'verm' ? 'verm' : p.nivel === 'ouro' ? 'ouro' : 'azul'}">${icone[ICONE_PEND(p)]()}</span>
+      <span class="t"><b>${esc(tit)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${pagar ? '<span class="pilula">Pagar</span>' : `<span class="seta-d">${icone.dir()}</span>`}</a>`;
+  };
+  const faixaHoje = `<section class="card lst hoje" aria-label="Precisa de você"><div class="cab"><h2>Precisa de você</h2>${pend.length ? `<span class="rot">${pend.length} ${pend.length === 1 ? 'item' : 'itens'}</span>` : ''}</div>${pend.length
+    ? pend.map(linhaPend).join('')
+    : '<p class="tudo-ok" style="padding:4px 0 14px">Tudo em dia por aqui. Nada pendente hoje.</p>'}</section>`;
 
-  const pctRecebido = r.receitas ? Math.round((r.recebido / r.receitas) * 100) : 0;
+  // próximos 7 dias: contas a pagar/receber e faturas que vencem de hoje até daqui a 7 dias
+  const ate = D.somarDias(hoje, 7);
+  const prox = [
+    ...d.lancamentos.filter((l) => (l.tipo === 'receita' || l.tipo === 'despesa') && D.estaAberto(l) && l.data && l.data >= hoje && l.data <= ate)
+      .map((l) => ({ id: l.id, data: l.data, nome: l.descricao || 'Sem descrição', valor: l.valor, entra: l.tipo === 'receita' })),
+    ...D.faturasEmAberto(d).filter((f) => f.vencimento >= hoje && f.vencimento <= ate)
+      .map((f) => ({ id: `f:${f.cartao.id}:${f.mes}`, data: f.vencimento, nome: `Fatura ${f.cartao.banco} ${f.cartao.bandeira}`, valor: f.pendente, entra: false })),
+  ].sort((a, b) => a.data.localeCompare(b.data));
+  const MES3 = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const proximos = `<section class="card lst" aria-label="Próximos 7 dias"><div class="cab"><h2>Próximos 7 dias</h2><a class="link" href="#/lancamentos">Ver tudo</a></div>
+    ${prox.length ? prox.slice(0, 6).map((x) => `<button class="linha item" data-id="${esc(x.id)}"><span class="dia-box"><b>${Number(x.data.slice(8))}</b><small>${MES3[Number(x.data.slice(5, 7)) - 1]}</small></span>
+      <span class="t"><b>${esc(x.nome)}</b></span><span class="v ${x.entra ? 'verde' : 'verm'}">${x.entra ? '+' : '−'} ${num(x.valor)}</span></button>`).join('')
+      : '<p class="vazio" style="padding:8px 0 14px">Nada vence nos próximos 7 dias.</p>'}</section>`;
+
+  const tot = Math.max(1, g.contas + g.caixinhas + g.emprestimo);
+  const pc = (v) => `${Math.max(0, Math.round((v / tot) * 100))}%`;
+  const inicial = nome ? esc(nome.charAt(0).toUpperCase()) : icone.ajustes();
 
   const vazioHtml = `
     <header class="topo"><div><span class="sub">${saudacaoData()}</span><span class="tit">${ola}</span></div>
@@ -58,43 +74,22 @@ export default function inicio(ctx) {
   const html = semDados ? vazioHtml : `
     <header class="topo">
       <div><span class="sub">${saudacaoData()}</span><span class="tit">${ola}</span></div>
-      <a class="btn-ic" href="#/ajustes" aria-label="Ajustes">${icone.ajustes()}</a>
+      <div class="acoes"><a class="btn-ic" href="#/assistente" aria-label="Assistente: fale ou escreva">${icone.mic()}</a>
+        <a class="avatar" href="#/ajustes" aria-label="Ajustes e perfil">${inicial}</a></div>
     </header>
     ${faixa}
-    <a class="card ass-atalho" href="#/assistente"><span class="ass-ic" aria-hidden="true">🎙️</span><span class="t"><b>Assistente</b><small>Escreva ou dite um lançamento ou uma pergunta</small></span><b class="seta">›</b></a>
-    <section class="saldo" aria-label="Saldo geral">
-      <div><div class="eyebrow">SALDO GERAL ${ajuda('saldoGeral')}</div><div class="valor">${reais(g.total)}</div></div>
+    <section class="saldo claro" aria-label="Saldo geral">
+      <div><div class="eyebrow">Saldo geral ${ajuda('saldoGeral')}</div><div class="valor">${reais(g.total)}</div></div>
+      <div class="comp" role="img" aria-label="Composição do saldo"><i style="width:${pc(g.contas)};background:#1F3A5F"></i><i style="width:${pc(g.caixinhas)};background:#4F7DB8"></i><i style="width:${pc(g.emprestimo)};background:#A9C1DF"></i></div>
       <div class="grade">
-        <a href="#/contas"><span>Em contas</span><span>${reais(g.contas)}</span></a>
-        <a href="#/contas"><span>Caixinhas</span><span>${reais(g.caixinhas)}</span></a>
-        <a href="#/contas"><span>Empréstimos</span><span>${reais(g.emprestimo)}</span></a>
-        <a href="#/lancamentos"><span>Em aberto ${ajuda('emAberto')}</span><span>${reais(g.aberto)}</span></a>
+        <a href="#/contas"><span><i style="background:#1F3A5F"></i>Contas</span><span>${num(g.contas)}</span></a>
+        <a href="#/contas"><span><i style="background:#4F7DB8"></i>Caixinhas</span><span>${num(g.caixinhas)}</span></a>
+        <a href="#/contas"><span><i style="background:#A9C1DF"></i>Empréstimos</span><span>${num(g.emprestimo)}</span></a>
+        <a class="aberto-linha" href="#/lancamentos"><span>Em aberto · fica de fora do saldo ${ajuda('emAberto')}</span><span class="${g.aberto < 0 ? 'verm' : 'verde'}">${g.aberto < 0 ? '−' : '+'} ${reais(Math.abs(g.aberto))}</span></a>
       </div>
-      <small class="saldo-nota">Saldo geral = contas + caixinhas + empréstimos. “Em aberto” fica de fora.</small>
     </section>
     ${faixaHoje}
-    <section class="card" aria-label="Resumo do mês">
-      <div class="linha-tit"><h2>${mesLongo(mes)}</h2><a class="link" href="#/mes">Ver categorias ›</a></div>
-      <div class="tres">
-        <div><span class="rot">Receitas</span><b class="verde">+ ${num(r.receitas)}</b></div>
-        <div><span class="rot">Despesas</span><b class="verm">− ${num(r.despesas)}</b></div>
-        <div><span class="rot">Saldo do mês</span><b class="azul">${r.saldo < 0 ? '− ' : ''}${num(r.saldo)}</b></div>
-      </div>
-      <div>
-        <div class="barra" role="img" aria-label="${pctRecebido}% das receitas já recebidas"><i style="width:${pctRecebido}%;background:var(--navy)"></i><i style="width:${100 - pctRecebido}%;background:var(--blue-soft)"></i></div>
-        <div class="legenda" style="margin-top:6px"><span>Recebido ${reais(r.recebido)}</span><span>A receber ${reais(r.aReceber)}</span></div>
-      </div>
-    </section>
-    <div class="dois">
-      <a class="card mini" href="#/honorarios"><span class="rot">Honorários a receber</span><span class="num">${reais(h.aReceber)}</span>
-        ${h.atrasado ? `<span class="selo ouro">${reais(h.atrasado)} atrasado</span>` : '<span class="selo ok">Nada atrasado</span>'}</a>
-      <a class="card mini" href="#/lancamentos"><span class="rot">A pagar este mês</span><span class="num">${reais(ap.total)}</span>
-        ${ap.atrasado ? `<span class="selo verm">${reais(ap.atrasado)} atrasado</span>` : '<span class="selo ok">Nenhuma atrasada</span>'}</a>
-    </div>
-    <section class="card" style="padding:12px 16px 4px;gap:4px" aria-label="Últimos lançamentos">
-      <div class="linha-tit"><h2>Últimos lançamentos</h2><a class="link" href="#/lancamentos">Ver todos ›</a></div>
-      <div class="lista">${ultimos.length ? ultimos.map((l) => linhaItem(l, n, { comData: true })).join('') : '<p class="vazio">Nenhum lançamento ainda. Toque no <b>+</b> embaixo para registrar o primeiro.</p>'}</div>
-    </section>`;
+    ${proximos}`;
 
   return {
     html,

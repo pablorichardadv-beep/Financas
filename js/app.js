@@ -23,9 +23,9 @@ import { hojeISO } from './format.js';
 
 const ROTAS = { '': inicio, lancamentos, novo, mes, contas, honorarios, ajustes, categorias, caixinha, emprestimo, honorario, cartao, projecao, semcategoria, assistente, copiar, importar };
 // telas que pertencem a "Contas" (o botão da barra inferior continua marcado)
-const DENTRO_DE_MES = ['projecao', 'copiar'];
+const DENTRO_DE_MES = ['projecao', 'copiar', 'categorias'];
 const DENTRO_DE_INICIO = ['assistente', 'semcategoria'];
-const DENTRO_DE_CONTAS = ['caixinha', 'emprestimo', 'honorarios', 'honorario', 'cartao', 'importar'];
+const DENTRO_DE_CONTAS = ['caixinha', 'emprestimo', 'honorarios', 'honorario', 'cartao', 'importar', 'ajustes'];
 const raiz = document.getElementById('app');
 
 export const ctx = {
@@ -49,11 +49,11 @@ export const ctx = {
 function nav(rota) {
   const a = (href, ic, rot, ativo) => `<a href="#/${href}" class="${ativo ? 'ativo' : ''}" ${ativo ? 'aria-current="page"' : ''}>${icone[ic]()}${rot}</a>`;
   return `<nav class="nav" aria-label="Navegação principal">
-    ${a('', 'inicio', 'Início', rota === '')}
-    ${a('lancamentos', 'lista', 'Lançamentos', rota === 'lancamentos')}
+    ${a('', 'inicio', 'Hoje', rota === '')}
+    ${a('lancamentos', 'movimentos', 'Movimentos', rota === 'lancamentos')}
     <a href="#/novo" class="mais" aria-label="Novo lançamento">${icone.mais()}</a>
-    ${a('mes', 'mes', 'Mês', rota === 'mes')}
-    ${a('contas', 'contas', 'Contas', rota === 'contas')}
+    ${a('mes', 'mes', 'Planejar', rota === 'mes')}
+    ${a('contas', 'carteira', 'Carteira', rota === 'contas')}
   </nav>`;
 }
 
@@ -65,6 +65,7 @@ function renderizar() {
   const emNovo = rota === 'novo';
   raiz.innerHTML = emNovo ? r.html : `<main class="tela" id="tela">${r.html}</main>${nav(DENTRO_DE_CONTAS.includes(rota) ? 'contas' : DENTRO_DE_MES.includes(rota) ? 'mes' : DENTRO_DE_INICIO.includes(rota) ? '' : ROTAS[rota] ? rota : '')}`;
   document.title = 'Controle Financeiro';
+  document.getElementById('app')?.setAttribute('data-rota', rota || 'inicio');
   r.montar?.(raiz);
   if (!emNovo) document.getElementById('tela')?.scrollTo(0, 0);
 }

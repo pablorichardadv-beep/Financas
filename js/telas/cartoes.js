@@ -3,6 +3,8 @@ import { esc, folha, confirmar, ligarCampoValor } from '../ui.js';
 import { reais, hojeISO, dataBR, mesNome, norm, novoId } from '../format.js';
 import * as D from '../domain.js';
 import { nomes, linhaItem } from './comum.js';
+import { corCat } from '../visual.js';
+import { icone } from '../ui.js';
 import { abrirDetalhe } from './detalhe.js';
 import { prepararNovo } from './novo.js';
 import { ajuda, ligarAjudas } from '../visual.js';
@@ -36,13 +38,26 @@ export default function cartao(ctx, args) {
   const diasTxt = sit.status === 'paga' ? 'Fatura paga' : sit.status === 'antiga' || sit.status === 'vazia' ? '' : prog.diasParaVencer > 1 ? `Vence em ${prog.diasParaVencer} dias` : prog.diasParaVencer === 1 ? 'Vence amanhã' : prog.diasParaVencer === 0 ? 'Vence hoje' : `Venceu há ${-prog.diasParaVencer} ${prog.diasParaVencer === -1 ? 'dia' : 'dias'}`;
   const barraCiclo = prog.diasParaFechar >= 0 || prog.pct < 1 ? `<div class="ciclo"><div class="b" role="img" aria-label="${Math.round(prog.pct * 100)}% do ciclo até o fechamento"><i style="width:${Math.round(prog.pct * 100)}%"></i></div><small>${prog.diasParaFechar > 0 ? `Fecha em ${prog.diasParaFechar} ${prog.diasParaFechar === 1 ? 'dia' : 'dias'}` : prog.diasParaFechar === 0 ? 'Fecha hoje' : 'Fatura fechada'}</small></div>` : '';
   const recs = d.recorrencias.filter((r) => r.cartao === c.id && r.ativa);
+  const ST = { aberta: 'em aberto', parcial: 'em parte', paga: 'paga', antiga: 'antiga', vazia: 'vazia' };
+  const chips = [...meses].sort().map((m) => {
+    const st = D.situacaoFatura(d, c, m);
+    const lbl = m === mesEscolhido ? ST[st.status] : st.status === 'paga' ? 'paga' : st.total ? reais(st.total).replace('R$ ', '') : 'vazia';
+    return `<button role="tab" data-fat="${m}" aria-selected="${m === mesEscolhido}" class="${m === mesEscolhido ? 'on' : ''}"><b>${esc(mesNome(m).split(' ')[0].slice(0, 3))}${m.slice(0, 4) !== hoje.slice(0, 4) ? ' ' + m.slice(2, 4) : ''}</b><small>${esc(lbl)}</small></button>`;
+  }).join('');
+  const semCat = d.compras_cartao.filter((k) => k.cartao === c.id && !k.categoria && k.valor > 0 && k.fatura >= hoje.slice(0, 7)).length;
+  const catNome = new Map(d.categorias.map((x) => [x.id, x]));
+  const acc = new Map();
+  for (const k of f.compras) if (k.valor > 0) acc.set(k.categoria || '', (acc.get(k.categoria || '') || 0) + k.valor);
+  const porCat = [...acc.entries()].map(([id, v]) => ({ nome: catNome.get(id)?.nome || 'Sem categoria', v, cor: id ? corCat(catNome.get(id)) : '#C3CAD4' })).sort((a, b) => b.v - a.v);
+  const totCat = porCat.reduce((s, x) => s + x.v, 0) || 1;
 
   const html = `
-    <header class="topo"><div><a class="link" href="#/contas">‹ Contas</a><h1 class="grande">${esc(c.banco)}</h1></div><button class="link" data-editar>Editar</button></header>
-    <p class="nota" style="margin-top:-6px">${esc(c.bandeira)} · final ${esc(c.final)} · vence dia ${c.vencimento} · fecha dia ${c.fechamento}${c.arquivado ? ' · arquivado' : ''}</p>
-    <div class="filtros"><label class="pilula on">Fatura de ${esc(mesNome(mesEscolhido))}<select data-mes aria-label="Fatura">${meses.map((m) => `<option value="${m}" ${m === mesEscolhido ? 'selected' : ''}>${esc(mesNome(m))}</option>`).join('')}</select></label></div>
+    <header class="topo"><div><a class="link" href="#/contas">‹ Carteira</a><h1 class="grande" style="font-size:26px">${esc(c.banco)} ${esc(c.bandeira)}</h1>
+      <span class="sub">••${esc(c.final)} · fecha dia ${c.fechamento} · vence dia ${c.vencimento}${c.arquivado ? ' · arquivado' : ''}</span></div><button class="link" data-editar>Editar</button></header>
+    <div class="fat-chips" role="tablist" aria-label="Faturas">${chips}</div>
     <section class="saldo" aria-label="Fatura">
-      <div><div class="eyebrow">FATURA ${esc(mesNome(mesEscolhido).toUpperCase())} ${ajuda('fatura')}</div><div class="valor">${reais(f.total)}</div>${diasTxt ? `<span class="dias-venc ${prog.diasParaVencer < 0 && sit.pendente > 0 ? 'atraso' : ''}" data-dias>${diasTxt}</span>` : ''}</div>
+      <div><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div class="eyebrow">FATURA DE ${esc(mesNome(mesEscolhido).split(' ')[0].toUpperCase())} ${ajuda('fatura')}</div>
+        ${diasTxt ? `<span class="selo-venc ${sit.status === 'paga' ? 'ok' : prog.diasParaVencer < 0 && sit.pendente > 0 ? 'atraso' : ''}" data-dias>${diasTxt}</span>` : ''}</div><div class="valor">${reais(f.total)}</div></div>
       ${sit.status === 'antiga' || sit.status === 'vazia' ? '' : barraCiclo}
       <div class="grade">
         <div><span>Vencimento</span><span>${dataBR(f.vencimento)}</span></div>
@@ -50,9 +65,16 @@ export default function cartao(ctx, args) {
         <div><span>Situação</span><span data-situacao>${SITUACAO_TXT[sit.status]}</span></div>
         <div><span>${sit.pago ? 'Falta pagar' : 'A pagar'}</span><span>${reais(sit.pendente)}</span></div>
       </div>
+      ${sit.pendente > 0 ? `<button class="btn-claro" data-pagar>Pagar fatura · ${reais(sit.pendente)}</button>` : ''}
     </section>
-    ${sit.pendente > 0 ? `<button class="btn" data-pagar>Pagar fatura · ${reais(sit.pendente)}</button>` : ''}
-    <div class="dois-btn"><button class="btn ${sit.pendente > 0 ? 'sec' : ''}" data-compra>+ Compra neste cartão</button><button class="btn sec" data-estorno>+ Estorno</button></div>
+    <div class="atalhos3">
+      <button data-compra>${icone.mais().replace('width="26" height="26"', 'width="20" height="20"')}Compra</button>
+      <button data-estorno>${icone.estorno()}Estorno</button>
+      <a href="#/semcategoria">${icone.etiqueta()}Categorizar${semCat ? ` (${semCat})` : ''}</a>
+    </div>
+    ${porCat.length ? `<section class="card" aria-label="Por categoria"><h2>Por categoria</h2>
+      <div class="pilha">${porCat.map((x) => `<i style="width:${(x.v / totCat) * 100}%;background:${x.cor}"></i>`).join('')}</div>
+      <div class="leg-cat">${porCat.slice(0, 6).map((x) => `<span><i style="background:${x.cor}"></i>${esc(x.nome)} ${Math.round((x.v / totCat) * 100)}%</span>`).join('')}</div></section>` : ''}
     ${sit.pagamentos.length ? `<section class="card" style="gap:2px"><h2>Pagamentos desta fatura</h2><div class="lista">${sit.pagamentos.map((l) => linhaItem(l, n, { comData: true })).join('')}</div>
       <p class="nota">Toque em um pagamento para excluir. A fatura volta a ficar em aberto.</p></section>` : ''}
     ${sit.status === 'antiga' ? '<p class="nota">Esta fatura é anterior ao controle de pagamento do app: ela não entra em “a pagar” nem nos lançamentos em aberto.</p>' : ''}
@@ -68,7 +90,8 @@ export default function cartao(ctx, args) {
     montar(raiz) {
       ligarAjudas(raiz);
       raiz.querySelector('[data-editar]').onclick = () => abrirEditorCartao(ctx, c.id);
-      raiz.querySelector('[data-mes]').addEventListener('change', (e) => { mesEscolhido = e.target.value; ctx.recarregar(); });
+      raiz.querySelectorAll('[data-fat]').forEach((b) => (b.onclick = () => { mesEscolhido = b.dataset.fat; ctx.recarregar(); }));
+      raiz.querySelector('.fat-chips .on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
       raiz.querySelector('[data-pagar]')?.addEventListener('click', () => abrirPagarFatura(ctx, c, sit));
       raiz.querySelector('[data-compra]').onclick = () => { prepararNovo({ cartao: true, cartao_id: c.id, voltar: { rota: 'cartao/' + c.id, aoSalvar: (mes) => { mesEscolhido = mes; cartaoDoMes = c.id; } } }); ctx.ir('novo'); };
       raiz.querySelector('[data-estorno]').onclick = () => abrirEstornoAvulso(ctx, c, (mes) => { mesEscolhido = mes; cartaoDoMes = c.id; });

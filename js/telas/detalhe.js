@@ -107,26 +107,8 @@ export function abrirDetalhe(ctx, id) {
   });
 
   const bp = f.el.querySelector('[data-pagar]');
-  if (bp) bp.onclick = () => {
-    f.fechar();
-    const ativas = contasAtivas(d, l.conta);
-    const sug = ativas.find((c) => c.id === l.conta) || ativas.find((c) => c.id === 'itau') || ativas[0];
-    const g = folha(`
-      <h2>${l.tipo === 'receita' ? 'Receber em qual conta?' : 'Pagar com qual conta?'}</h2>
-      <div class="campo sel"><label for="pc">Conta</label><select id="pc">${ativas.map((c) => `<option value="${esc(c.id)}" ${c.id === sug?.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></div>
-      <div class="campo"><label for="pd">Data</label><input id="pd" type="date" value="${hojeISO()}"></div>
-      <button class="btn" data-ok>Confirmar</button>`);
-    g.el.querySelector('[data-ok]').onclick = async () => {
-      const novo = { ...l, situacao: 'pago', conta: g.el.querySelector('#pc').value, data: g.el.querySelector('#pd').value || hojeISO() };
-      delete novo.mes; delete novo.status_codigo;
-      g.fechar();
-      const contrato = parcelaPrevista && d.contratos.find((x) => x.id === parcelaPrevista.contrato);
-      await ctx.gravar(contrato
-        ? D.opsReceberParcela(d, { ...parcelaPrevista, valor: l.valor }, contrato, { conta: novo.conta, data: novo.data, categoria: l.categoria })
-        : [['put', 'lancamentos', novo]]);
-      ctx.aviso(l.tipo === 'receita' ? 'Marcada como recebida' : 'Marcada como paga');
-    };
-  };
+  if (bp) bp.onclick = () => { f.fechar(); abrirPagar(ctx, l); };
+
 }
 
 /** Estornar uma compra do cartão: valor (total ou parcial), data do estorno e, se for parcelada, cancelar as parcelas que ainda não vieram. */
@@ -161,5 +143,29 @@ export function abrirEstorno(ctx, k) {
     g.fechar();
     await ctx.gravar(r.ops);
     ctx.aviso(r.canceladas ? `Estorno lançado e ${r.canceladas} ${r.canceladas === 1 ? 'parcela cancelada' : 'parcelas canceladas'}` : 'Estorno lançado na fatura');
+  };
+}
+
+/** Marcar um lançamento "a pagar"/"a receber" como pago: escolhe a conta e a data. Parcelas de honorário também são baixadas. */
+export function abrirPagar(ctx, l) {
+  const d = ctx.dados;
+  const parcelaPrevista = l.tipo === 'receita' ? D.parcelaDoLancamento(d, l) : null;
+  const ativas = contasAtivas(d, l.conta);
+  const sug = ativas.find((c) => c.id === l.conta) || ativas.find((c) => c.id === 'itau') || ativas[0];
+  const g = folha(`
+    <h2>${l.tipo === 'receita' ? 'Receber em qual conta?' : 'Pagar com qual conta?'}</h2>
+    <p class="nota"><b>${esc(tituloItem(l))}</b> · ${reais(l.valor)}</p>
+    <div class="campo sel"><label for="pc">Conta</label><select id="pc">${ativas.map((c) => `<option value="${esc(c.id)}" ${c.id === sug?.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></div>
+    <div class="campo"><label for="pd">Data</label><input id="pd" type="date" value="${hojeISO()}"></div>
+    <button class="btn" data-ok>${l.tipo === 'receita' ? 'Marcar como recebida' : 'Marcar como paga'}</button>`);
+  g.el.querySelector('[data-ok]').onclick = async () => {
+    const novo = { ...l, situacao: 'pago', conta: g.el.querySelector('#pc').value, data: g.el.querySelector('#pd').value || hojeISO() };
+    delete novo.mes; delete novo.status_codigo;
+    g.fechar();
+    const contrato = parcelaPrevista && d.contratos.find((x) => x.id === parcelaPrevista.contrato);
+    await ctx.gravar(contrato
+      ? D.opsReceberParcela(d, { ...parcelaPrevista, valor: l.valor }, contrato, { conta: novo.conta, data: novo.data, categoria: l.categoria })
+      : [['put', 'lancamentos', novo]]);
+    ctx.aviso(l.tipo === 'receita' ? 'Marcada como recebida' : 'Marcada como paga');
   };
 }
