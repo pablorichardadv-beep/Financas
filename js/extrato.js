@@ -252,8 +252,8 @@ export function opsImportacao(d, conta, escolhas) {
     } else if (e.acao === 'baixar' && it.lanc) {
       const p = D.parcelaDoLancamento ? D.parcelaDoLancamento(d, it.lanc) : null;
       const c = p && d.contratos.find((x) => x.id === p.contrato);
-      if (p && c) ops.push(...D.opsReceberParcela(d, p, c, { conta, data: it.data, categoria: it.lanc.categoria || null }));
-      else { const l = { ...it.lanc, situacao: 'pago', data: it.data, conta, extrato_desc: it.descricao }; delete l.mes; ops.push(['put', 'lancamentos', l]); }
+      if (p && c) ops.push(...D.opsReceberParcela(d, p, c, { conta, data: it.data, categoria: it.lanc.categoria || null, valor }));
+      else { const l = { ...it.lanc, situacao: 'pago', data: it.data, conta, valor, extrato_desc: it.descricao }; delete l.mes; ops.push(['put', 'lancamentos', l]); }
     } else if (e.acao === 'criar' && e.destino) {
       const [tipoD, idD] = e.destino.split(':');
       const aqui = { tipo: 'conta', id: conta }, la = { tipo: tipoD, id: idD };

@@ -357,7 +357,7 @@ export function resumoContrato(d, c, hoje) {
   const proxima = abertas.filter((p) => p.vencimento).sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0] || null;
   return {
     parcelas,
-    recebido: soma(por('pago').map((p) => p.valor)),
+    recebido: soma(por('pago').map(valorRecebido)),
     aReceber,
     calote: soma(por('calote').map((p) => p.valor)),
     soma: soma(parcelas.map((p) => p.valor)),
@@ -386,30 +386,36 @@ export const parcelaDoLancamento = (d, l) => d.honorarios.find((p) => p.lanc_pre
  * Recebimento de uma parcela: marca como paga e baixa a receita na conta escolhida.
  * Se a parcela já tem um lançamento "a receber", é ele que vira "recebido" (nada é lançado em dobro).
  */
-export function opsReceberParcela(d, p, c, { conta, data, categoria = null }) {
+/** valor: o que o cliente pagou de fato (com multa e juros, ou com desconto). Sem valor, vale o da parcela. */
+export function opsReceberParcela(d, p, c, { conta, data, categoria = null, valor = null }) {
+  const recebido = valor > 0 ? valor : p.valor;
   const prev = lancamentoPrevisto(d, p);
   const idL = prev ? prev.id : novoId('l');
   const { mes, ...base } = prev || {};
   const lanc = {
-    ...base, id: idL, tipo: 'receita', data, descricao: prev ? prev.descricao : `Honorários – ${c.cliente} (${rotuloParcela(p, c)})`, valor: p.valor,
+    ...base, id: idL, tipo: 'receita', data, descricao: prev ? prev.descricao : `Honorários – ${c.cliente} (${rotuloParcela(p, c)})`, valor: recebido,
     conta, categoria: categoria || prev?.categoria || null, situacao: 'pago', honorario_id: p.id,
   };
   return [
     ['put', 'lancamentos', lanc],
-    ['put', 'honorarios', { ...p, status: 'pago', pago_em: data, conta, lancamento_id: idL, ...(prev ? { lanc_previsto: idL } : {}) }],
+    ['put', 'honorarios', { ...withoutRecebido(p), status: 'pago', pago_em: data, conta, lancamento_id: idL, ...(prev ? { lanc_previsto: idL } : {}), ...(recebido !== p.valor ? { valor_recebido: recebido } : {}) }],
   ];
 }
 
+const withoutRecebido = ({ valor_recebido, ...p }) => p;
+/** Quanto entrou de fato por uma parcela recebida (com multa/juros ou desconto). */
+export const valorRecebido = (p) => (p.valor_recebido > 0 ? p.valor_recebido : p.valor);
+
 /** Volta a parcela para "em aberto": o lançamento reaproveitado volta a "a receber"; o criado só para o recebimento é apagado. */
 export function opsDesfazerRecebimento(p, d = null) {
-  const { pago_em, conta, lancamento_id, ...resto } = p;
+  const { pago_em, conta, lancamento_id, valor_recebido, ...resto } = p;
   const ops = [['put', 'honorarios', { ...resto, status: 'aberto' }]];
   if (!lancamento_id) return ops;
   const l = d && p.lanc_previsto === lancamento_id ? d.lancamentos.find((x) => x.id === lancamento_id) : null;
   if (l) {
     const { honorario_id, ...r } = l;
     const venc = p.vencimento || l.data;
-    ops.push(['put', 'lancamentos', { ...r, situacao: 'aberto', data: venc, mes: venc.slice(0, 7) }]);
+    ops.push(['put', 'lancamentos', { ...r, situacao: 'aberto', data: venc, mes: venc.slice(0, 7), valor: p.valor }]);
   } else ops.push(['del', 'lancamentos', lancamento_id]);
   return ops;
 }

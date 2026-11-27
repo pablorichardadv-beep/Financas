@@ -8,7 +8,7 @@ const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 const dataOuTraco = (iso) => (iso ? dataBR(iso) : 'sem data');
 
 function tagParcela(p, hoje) {
-  if (p.status === 'pago') return `<span class="tag verde">Recebida${p.pago_em ? ' em ' + dataBR(p.pago_em).slice(0, 5) : ''}</span>`;
+  if (p.status === 'pago') return `<span class="tag verde">Recebida${p.pago_em ? ' em ' + dataBR(p.pago_em).slice(0, 5) : ''}${p.valor_recebido && p.valor_recebido !== p.valor ? ' · ' + reais(p.valor_recebido) : ''}</span>`;
   if (p.status === 'calote') return '<span class="tag verm">Calote</span>';
   if (p.vencimento && p.vencimento < hoje) return '<span class="tag verm">Atrasada</span>';
   return '<span class="tag ouro">A receber</span>';
@@ -171,7 +171,8 @@ export function abrirParcela(ctx, id) {
 
   const corpo = recebida
     ? `<div class="card" style="gap:0;padding:6px 16px">
-        <div class="item"><span class="rot">Valor</span><b style="font-size:14.5px">${reais(p.valor)}</b></div>
+        <div class="item"><span class="rot">Valor da parcela</span><b style="font-size:14.5px">${reais(p.valor)}</b></div>
+        ${p.valor_recebido && p.valor_recebido !== p.valor ? `<div class="item"><span class="rot">Valor recebido</span><b style="font-size:14.5px">${reais(p.valor_recebido)} <span class="rot">(${p.valor_recebido > p.valor ? '+' : '−'} ${reais(Math.abs(p.valor_recebido - p.valor))})</span></b></div>` : ''}
         <div class="item"><span class="rot">Vencimento</span><b style="font-size:14.5px">${esc(dataOuTraco(p.vencimento))}</b></div>
         <div class="item"><span class="rot">Recebida em</span><b style="font-size:14.5px">${esc(p.pago_em ? dataBR(p.pago_em) : '—')}</b></div>
         <div class="item"><span class="rot">Conta</span><b style="font-size:14.5px">${esc(d.contas.find((a) => a.id === p.conta)?.nome || '—')}</b></div></div>
@@ -231,18 +232,23 @@ export function abrirReceber(ctx, p, c) {
     <h2>Receber parcela ${esc(D.rotuloParcela(p, c))}</h2>
     <p class="rot">${esc(c.cliente)} · <b>${reais(p.valor)}</b></p>
     <div class="campo sel"><label for="rc">Entrou na conta</label><select id="rc">${ativas.map((a) => `<option value="${esc(a.id)}" ${a.id === sug ? 'selected' : ''}>${esc(a.nome)}</option>`).join('')}</select></div>
+    <div class="campo"><label for="rv">Valor recebido</label><input id="rv" inputmode="numeric" autocomplete="off" aria-label="Valor recebido em reais"></div>
+    <p class="nota" id="rvn" style="margin-top:-6px"></p>
     <div class="campo"><label for="rd">Data do recebimento</label><input id="rd" type="date" value="${hojeISO()}"></div>
     <div class="campo sel"><label for="rk">Categoria</label><select id="rk">${cats.map((x) => `<option value="${esc(x.id)}" ${x.id === cat ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>
-    <p class="nota">${D.lancamentoPrevisto(d, p) ? `O lançamento “a receber” desta parcela (${reais(p.valor)}) é baixado nessa conta, sem criar outro.` : `O app lança uma receita de ${reais(p.valor)} nessa conta.`} Se o cliente pagou outro valor, cancele e ajuste o valor da parcela antes.</p>
+    <p class="nota">${D.lancamentoPrevisto(d, p) ? 'O lançamento “a receber” desta parcela é baixado nessa conta, sem criar outro.' : 'O app lança a receita nessa conta.'} Se o cliente pagou com multa e juros (ou com desconto), troque o valor acima.</p>
     <div class="erro" id="re" role="alert"></div>
     <button class="btn" data-ok>Confirmar recebimento</button>`);
   const q = (s) => f.el.querySelector(s);
+  const avisa = (v) => { const dif = v - p.valor; q('#rvn').textContent = !v ? '' : dif > 0 ? `${reais(dif)} a mais que a parcela (multa e juros).` : dif < 0 ? `${reais(-dif)} a menos que a parcela (desconto).` : ''; };
+  const valorRec = ligarCampoValor(q('#rv'), p.valor, avisa, { substituir: true });
   q('[data-ok]').onclick = async () => {
     const data = q('#rd').value;
+    if (!(valorRec.obter() > 0)) { q('#re').textContent = 'Informe o valor recebido.'; return; }
     if (!data) { q('#re').textContent = 'Informe a data.'; return; }
     if (!q('#rc').value) { q('#re').textContent = 'Escolha a conta.'; return; }
     f.fechar();
-    await ctx.gravar(D.opsReceberParcela(d, p, c, { conta: q('#rc').value, data, categoria: q('#rk').value || null }));
+    await ctx.gravar(D.opsReceberParcela(d, p, c, { conta: q('#rc').value, data, categoria: q('#rk').value || null, valor: valorRec.obter() }));
     ctx.aviso('Recebimento lançado');
   };
 }

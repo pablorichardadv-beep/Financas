@@ -156,15 +156,22 @@ export function abrirPagar(ctx, l) {
     <h2>${l.tipo === 'receita' ? 'Receber em qual conta?' : 'Pagar com qual conta?'}</h2>
     <p class="nota"><b>${esc(tituloItem(l))}</b> · ${reais(l.valor)}</p>
     <div class="campo sel"><label for="pc">Conta</label><select id="pc">${ativas.map((c) => `<option value="${esc(c.id)}" ${c.id === sug?.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></div>
+    <div class="campo"><label for="pv">${l.tipo === 'receita' ? 'Valor recebido' : 'Valor pago'}</label><input id="pv" inputmode="numeric" autocomplete="off" aria-label="Valor em reais"></div>
+    <p class="nota" id="pvn" style="margin-top:-6px">Se veio com multa e juros (ou com desconto), troque o valor.</p>
     <div class="campo"><label for="pd">Data</label><input id="pd" type="date" value="${hojeISO()}"></div>
+    <div class="erro" id="pe" role="alert"></div>
     <button class="btn" data-ok>${l.tipo === 'receita' ? 'Marcar como recebida' : 'Marcar como paga'}</button>`);
+  const avisa = (v) => { const dif = v - l.valor; g.el.querySelector('#pvn').textContent = !v || !dif ? 'Se veio com multa e juros (ou com desconto), troque o valor.' : dif > 0 ? `${reais(dif)} a mais que o previsto (multa e juros).` : `${reais(-dif)} a menos que o previsto (desconto).`; };
+  const valor = ligarCampoValor(g.el.querySelector('#pv'), l.valor, avisa, { substituir: true });
   g.el.querySelector('[data-ok]').onclick = async () => {
-    const novo = { ...l, situacao: 'pago', conta: g.el.querySelector('#pc').value, data: g.el.querySelector('#pd').value || hojeISO() };
+    const v = valor.obter();
+    if (!(v > 0)) { g.el.querySelector('#pe').textContent = 'Informe o valor.'; return; }
+    const novo = { ...l, valor: v, situacao: 'pago', conta: g.el.querySelector('#pc').value, data: g.el.querySelector('#pd').value || hojeISO() };
     delete novo.mes; delete novo.status_codigo;
     g.fechar();
     const contrato = parcelaPrevista && d.contratos.find((x) => x.id === parcelaPrevista.contrato);
     await ctx.gravar(contrato
-      ? D.opsReceberParcela(d, { ...parcelaPrevista, valor: l.valor }, contrato, { conta: novo.conta, data: novo.data, categoria: l.categoria })
+      ? D.opsReceberParcela(d, parcelaPrevista, contrato, { conta: novo.conta, data: novo.data, categoria: l.categoria, valor: v })
       : [['put', 'lancamentos', novo]]);
     ctx.aviso(l.tipo === 'receita' ? 'Marcada como recebida' : 'Marcada como paga');
   };
