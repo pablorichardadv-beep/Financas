@@ -13,6 +13,8 @@ const filtro = { mes: null, aba: 'pend', conta: '', cat: '', busca: '', buscando
 export const mostrarMesNaLista = (mes, aba) => { filtro.mes = mes; if (aba) filtro.aba = aba; };
 
 const ehPendente = (l) => (l.tipo === 'receita' || l.tipo === 'despesa' || l.tipo === 'fatura') && D.estaAberto(l);
+/** Quantos itens a aba Pendentes mostra num mês (sem filtros). */
+export const pendentesDoMes = (d, mes) => D.itensDaLista(d).filter((l) => D.mesDoLanc(l) === mes && ehPendente(l)).length;
 const alfabetica = (a, b) => tituloItem(a.l).localeCompare(tituloItem(b.l), 'pt-BR', { sensitivity: 'base', numeric: true }) || a.i - b.i;
 
 export default function lancamentos(ctx) {

@@ -1,7 +1,7 @@
 // Ponto de entrada: abre o banco, carrega os dados, controla a navegação por "#/rota".
 import * as DB from './db.js';
 import { aviso, icone } from './ui.js';
-import inicio from './telas/inicio.js';
+import inicio, { hoje } from './telas/inicio.js';
 import lancamentos from './telas/lancamentos.js';
 import novo from './telas/novo.js';
 import mes from './telas/mes.js';
@@ -21,10 +21,10 @@ import cartao from './telas/cartoes.js';
 import * as D from './domain.js';
 import { hojeISO } from './format.js';
 
-const ROTAS = { '': inicio, lancamentos, novo, mes, contas, honorarios, ajustes, categorias, caixinha, emprestimo, honorario, cartao, projecao, semcategoria, assistente, copiar, importar };
+const ROTAS = { '': inicio, hoje, lancamentos, novo, mes, contas, honorarios, ajustes, categorias, caixinha, emprestimo, honorario, cartao, projecao, semcategoria, assistente, copiar, importar };
 // telas que pertencem a "Contas" (o botão da barra inferior continua marcado)
 const DENTRO_DE_MES = ['projecao', 'copiar', 'categorias'];
-const DENTRO_DE_INICIO = ['assistente', 'semcategoria'];
+const DENTRO_DE_INICIO = ['hoje', 'assistente', 'semcategoria'];
 const DENTRO_DE_CONTAS = ['caixinha', 'emprestimo', 'honorarios', 'honorario', 'cartao', 'importar', 'ajustes'];
 const raiz = document.getElementById('app');
 
@@ -49,7 +49,7 @@ export const ctx = {
 function nav(rota) {
   const a = (href, ic, rot, ativo) => `<a href="#/${href}" class="${ativo ? 'ativo' : ''}" ${ativo ? 'aria-current="page"' : ''}>${icone[ic]()}${rot}</a>`;
   return `<nav class="nav" aria-label="Navegação principal">
-    ${a('', 'inicio', 'Hoje', rota === '')}
+    ${a('', 'inicio', 'Início', rota === '')}
     ${a('lancamentos', 'movimentos', 'Movimentos', rota === 'lancamentos')}
     <a href="#/novo" class="mais" aria-label="Novo lançamento">${icone.mais()}</a>
     ${a('mes', 'mes', 'Planejar', rota === 'mes')}

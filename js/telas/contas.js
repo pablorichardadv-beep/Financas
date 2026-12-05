@@ -12,7 +12,7 @@ import { sigla } from './comum.js';
 
 let verZeradas = false;
 
-export default function contas(ctx) {
+export default function contas(ctx, args = []) {
   const d = ctx.dados;
   const hoje = hojeISO();
   const g = D.saldoGeral(d);
@@ -88,6 +88,7 @@ export default function contas(ctx) {
     html,
     montar(raiz) {
       ligarAjudas(raiz);
+      if (args[0]) requestAnimationFrame(() => raiz.querySelector(`[data-res="${args[0]}"]`)?.scrollIntoView({ block: 'start' }));
       raiz.querySelector('[data-nova-conta]').onclick = () => abrirEditorConta(ctx, null);
       raiz.querySelector('[data-zeradas]')?.addEventListener('click', () => { verZeradas = !verZeradas; ctx.recarregar(); });
       raiz.querySelector('[data-nova-cx]').onclick = () => abrirEditorCaixinha(ctx, null);

@@ -6,6 +6,7 @@ import * as D from '../domain.js';
 import { nomes, linhaItem } from './comum.js';
 import { abrirDetalhe } from './detalhe.js';
 import { ajuda, ligarAjudas } from '../visual.js';
+import { pendentesDoMes, mostrarMesNaLista } from './lancamentos.js';
 
 const DIAS_SEM_BACKUP = 7;
 
@@ -13,7 +14,12 @@ function diasDesde(iso) {
   return iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : null;
 }
 
-export default function inicio(ctx) {
+/** Hoje: o que precisa de você e o que vence nos próximos 7 dias. */
+export function hoje(ctx) { return telaInicial(ctx, true); }
+
+export default function inicio(ctx) { return telaInicial(ctx, false); }
+
+function telaInicial(ctx, ehHoje) {
   const d = ctx.dados;
   const hoje = hojeISO();
   const mes = mesAtual();
@@ -71,31 +77,53 @@ export default function inicio(ctx) {
       <p class="nota">Já tem um backup deste app (ou um arquivo de dados iniciais)? Use o botão abaixo.</p>
       <a class="btn sec" href="#/ajustes" data-ir-backup style="display:flex;align-items:center;justify-content:center">Restaurar backup ou carregar dados iniciais</a></section>`;
 
-  const html = semDados ? vazioHtml : `
+  const plural = (q, um, varios) => `${q} ${q === 1 ? um : varios}`;
+  const cartoesAtivos = d.cartoes.filter((c) => !c.arquivado);
+  const fats = cartoesAtivos.map((c) => ({ c, f: D.faturaDaVezDoCartao(d, c, hoje) })).filter((x) => x.f.pendente > 0);
+  const totFat = fats.reduce((s, x) => s + x.f.pendente, 0);
+  const empAtivos = d.emprestimos.filter((e) => !e.arquivada);
+  const h = D.resumoHonorarios(d, hoje);
+  const honAtras = d.honorarios.filter((p) => p.status === 'aberto' && p.vencimento && p.vencimento < hoje).length;
+  const qPend = pendentesDoMes(d, mes);
+  const tile = (href, cor, ic, tit, val, sub, extra = '', attrs = '') => `<a class="atalho" href="${href}" ${attrs}><span class="at-top"><span class="at-ic ${cor}">${icone[ic]()}</span>${extra}</span>
+    <span class="at-txt"><b>${tit}</b>${val ? `<span class="at-val ${cor}">${val}</span>` : ''}<small>${sub}</small></span></a>`;
+  const atalhos = `<h2 class="sec-tit">Atalhos</h2>
+    <nav class="atalhos" aria-label="Atalhos">
+      ${tile('#/hoje', 'azul', 'calendario', 'Hoje', '', pend.length ? `${plural(pend.length, 'item precisa', 'itens precisam')} de você` : 'Tudo em dia', pend.length ? `<span class="at-badge">${pend.length}</span>` : '')}
+      ${tile('#/lancamentos', 'cinza', 'movimentos', 'Movimentos', '', qPend ? `${plural(qPend, 'pendente', 'pendentes')} no mês` : 'nada pendente no mês', '', 'data-at-mov')}
+      ${tile('#/contas', 'verde', 'carteira', 'Carteira', reais(g.contas), 'saldo em contas')}
+      ${tile(cartoesAtivos.length === 1 ? `#/cartao/${esc(cartoesAtivos[0].id)}` : '#/contas/cartao', 'ouro', 'cartao', 'Cartão', cartoesAtivos.length ? reais(totFat) : '', !cartoesAtivos.length ? 'Nenhum cartão' : !fats.length ? 'nada a pagar' : fats.length === 1 ? `fatura ${esc(fats[0].c.banco)} em aberto` : `${fats.length} faturas em aberto`)}
+      ${tile(empAtivos.length === 1 ? `#/emprestimo/${esc(empAtivos[0].id)}` : '#/contas/emp', 'roxo', 'emprestimo', 'Empréstimos', empAtivos.length ? reais(Math.abs(g.emprestimo)) : '', !empAtivos.length ? 'Nenhum empréstimo' : g.emprestimo < 0 ? 'a pagar' : 'emprestado a receber')}
+      ${tile('#/honorarios', 'lilas', 'balanca', 'Honorários', reais(h.aReceber), 'a receber', honAtras ? `<span class="at-tag">${plural(honAtras, 'atrasado', 'atrasados')}</span>` : '')}
+    </nav>`;
+
+  const html = semDados ? vazioHtml : ehHoje ? `
+    <header class="topo">
+      <div><a class="link" href="#/">‹ Início</a><h1 class="grande">Hoje</h1></div>
+      <div class="acoes"><a class="btn-ic" href="#/assistente" aria-label="Assistente: fale ou escreva">${icone.mic()}</a></div>
+    </header>
+    ${faixaHoje}
+    ${proximos}` : `
     <header class="topo">
       <div><span class="sub">${saudacaoData()}</span><span class="tit">${ola}</span></div>
       <div class="acoes"><a class="btn-ic" href="#/assistente" aria-label="Assistente: fale ou escreva">${icone.mic()}</a>
         <a class="avatar" href="#/ajustes" aria-label="Ajustes e perfil">${inicial}</a></div>
     </header>
     ${faixa}
-    <section class="saldo claro" aria-label="Saldo geral">
-      <div><div class="eyebrow">Saldo geral ${ajuda('saldoGeral')}</div><div class="valor">${reais(g.total)}</div></div>
-      <div class="comp" role="img" aria-label="Composição do saldo"><i style="width:${pc(g.contas)};background:#1F3A5F"></i><i style="width:${pc(g.caixinhas)};background:#4F7DB8"></i><i style="width:${pc(g.emprestimo)};background:#A9C1DF"></i></div>
+    <section class="saldo inicio" aria-label="Saldo geral">
+      <div><div class="eyebrow">Saldo geral ${ajuda('saldoGeral')}</div><div class="valor">${reais(g.total)}</div><span class="saldo-nota">Contas + caixinhas + empréstimos</span></div>
       <div class="grade">
-        <a href="#/contas"><span><i style="background:#1F3A5F"></i>Contas</span><span>${num(g.contas)}</span></a>
-        <a href="#/contas"><span><i style="background:#4F7DB8"></i>Caixinhas</span><span>${num(g.caixinhas)}</span></a>
-        <a href="#/contas"><span><i style="background:#A9C1DF"></i>Empréstimos</span><span>${num(g.emprestimo)}</span></a>
-        <a class="aberto-linha" href="#/lancamentos"><span>Em aberto · fica de fora do saldo ${ajuda('emAberto')}</span><span class="${g.aberto < 0 ? 'verm' : 'verde'}">${g.aberto < 0 ? '−' : '+'} ${reais(Math.abs(g.aberto))}</span></a>
+        <a class="aberto-linha" href="#/lancamentos"><span>Em aberto · fica de fora do saldo ${ajuda('emAberto')}</span><span>${g.aberto < 0 ? '−' : '+'} ${reais(Math.abs(g.aberto))}</span></a>
       </div>
     </section>
-    ${faixaHoje}
-    ${proximos}`;
+    ${atalhos}`;
 
   return {
     html,
     montar(raiz) {
       raiz.querySelectorAll('.item[data-id]').forEach((b) => (b.onclick = () => abrirDetalhe(ctx, b.dataset.id)));
       ligarAjudas(raiz);
+      raiz.querySelector('[data-at-mov]')?.addEventListener('click', () => mostrarMesNaLista(mesAtual(), 'pend'));
       raiz.querySelector('[data-backup]')?.addEventListener('click', () => ctx.ir('ajustes'));
       const campoNome = raiz.querySelector('#nome-novo');
       const salvarNome = async () => { const v = campoNome?.value.trim(); if (v && v !== (ctx.dados.meta.nome || '')) await definirMeta('nome', v); };
