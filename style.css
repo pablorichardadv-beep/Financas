@@ -450,3 +450,14 @@ details[open] summary { margin-bottom: 6px; }
 :root[data-tema="escuro"] .at-ic.lilas { color: #D9A6E4; }
 .saldo.inicio .aberto-linha span:first-child { flex: 1; min-width: 0; }
 .saldo.inicio .aberto-linha span:last-child { white-space: nowrap; }
+/* v29: categoria do Planejar → Movimentos */
+button.cat-row { width: 100%; background: none; border: 0; border-top: 1px solid var(--line); padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+button.cat-row:active { background: var(--soft); }
+.cat-row .seta-d { width: 14px; margin-left: -4px; } .cat-row .seta-d svg { width: 14px; height: 14px; }
+.cat-row .v { width: 104px; white-space: nowrap; }
+.cat-row .p { width: 34px; }
+.cat-total { gap: 2px; padding: 14px 16px; }
+.cat-total .rot { font-size: 12.5px; font-weight: 600; }
+.cat-total b { font-size: 26px; font-weight: 700; letter-spacing: -.6px; font-variant-numeric: tabular-nums; }
+.cat-total small { font-size: 12px; color: var(--muted); }
+

@@ -7,10 +7,13 @@ import { abrirDetalhe, abrirPagar } from './detalhe.js';
 import { abrirPagarFatura } from './cartoes.js';
 
 // O filtro escolhido fica guardado enquanto o app estiver aberto.
-const filtro = { mes: null, aba: 'pend', conta: '', cat: '', busca: '', buscando: false };
+const filtro = { mes: null, aba: 'pend', conta: '', cat: '', catTipo: null, busca: '', buscando: false };
 
 /** Faz a lista abrir no mês indicado (usado depois de salvar um lançamento, para ele aparecer). */
 export const mostrarMesNaLista = (mes, aba) => { filtro.mes = mes; if (aba) filtro.aba = aba; };
+/** Vindo do Planejar: abre o mês já filtrado pela categoria, mostrando tudo o que foi lançado nela. */
+export const mostrarCategoria = (mes, cat, tipo) => Object.assign(filtro, { mes, cat: cat || '~sem', catTipo: tipo || null, aba: 'todos', conta: '', busca: '', buscando: false });
+const daCategoria = (l) => !filtro.cat || (filtro.cat === '~sem' ? !l.categoria : l.categoria === filtro.cat);
 
 const ehPendente = (l) => (l.tipo === 'receita' || l.tipo === 'despesa' || l.tipo === 'fatura') && D.estaAberto(l);
 /** Quantos itens a aba Pendentes mostra num mês (sem filtros). */
@@ -28,7 +31,7 @@ export default function lancamentos(ctx) {
     .map((l, i) => ({ l, i }))
     .filter(({ l }) => D.mesDoLanc(l) === filtro.mes)
     .filter(({ l }) => !filtro.conta || l.conta === filtro.conta || l.conta_origem === filtro.conta || l.conta_destino === filtro.conta)
-    .filter(({ l }) => !filtro.cat || l.categoria === filtro.cat)
+    .filter(({ l }) => daCategoria(l))
     .filter(({ l }) => !busca || norm(tituloItem(l)).includes(busca));
   const pendentes = doMes.filter(({ l }) => ehPendente(l));
   const realizados = doMes.filter(({ l }) => l.tipo !== 'cartao' && l.tipo !== 'fatura' && !ehPendente(l));
@@ -44,8 +47,25 @@ export default function lancamentos(ctx) {
     <div class="caixa">${linhas}</div></div>`;
   const linhaPend = (l) => `<div class="item-wrap"><button class="check" data-baixa="${esc(l.id)}" aria-label="${l.tipo === 'receita' ? 'Marcar como recebido' : 'Marcar como pago'}: ${esc(tituloItem(l))}">${icone.dir().replace('<path d="M9 6l6 6-6 6"/>', '<path d="M5 12l5 5 9-10"/>')}</button>${linhaItem(l, n)}</div>`;
 
+  if (filtro.aba === 'todos' && !filtro.cat) filtro.aba = 'pend';
+  const nomeCat = filtro.cat === '~sem' ? 'Sem categoria' : n.cat.get(filtro.cat)?.nome || 'Categoria';
   let corpo = '';
-  if (filtro.aba === 'pend') {
+  if (filtro.aba === 'todos') {
+    const itens = D.lancamentosDaCategoria(d, filtro.mes, filtro.cat, filtro.catTipo).map((l, i) => ({ l, i }))
+      .filter(({ l }) => !filtro.conta || l.conta === filtro.conta)
+      .filter(({ l }) => !busca || norm(tituloItem(l)).includes(busca));
+    const entra = filtro.catTipo === 'receita' || (!filtro.catTipo && d.categorias.find((c) => c.id === filtro.cat)?.tipo === 'receita');
+    const sinalV = (v) => `${entra ? '+' : '−'} R$ ${num(v)}`;
+    const pend = itens.filter(({ l }) => l.tipo !== 'cartao' && ehPendente(l)).sort(alfabetica);
+    const feitos = itens.filter(({ l }) => l.tipo !== 'cartao' && !ehPendente(l)).sort((a, b) => (b.l.data || '').localeCompare(a.l.data || '') || b.i - a.i);
+    const comp = itens.filter(({ l }) => l.tipo === 'cartao').sort((a, b) => (b.l.data_compra || '').localeCompare(a.l.data_compra || '') || b.i - a.i);
+    const mesTxt = mesLongo(filtro.mes).split(' de ')[0].toLowerCase();
+    corpo = `<section class="card cat-total" aria-label="Total da categoria"><span class="rot">${esc(nomeCat)} · ${esc(mesTxt)}</span><b class="${entra ? 'verde' : 'verm'}">${reais(soma(itens))}</b><small>${itens.length} ${itens.length === 1 ? 'lançamento' : 'lançamentos'}${filtro.conta || busca ? ' (com o filtro aplicado)' : ''}</small></section>
+      ${pend.length ? grupo('~pend', entra ? 'A RECEBER' : 'A PAGAR', sinalV(soma(pend)), pend.map(({ l }) => linhaPend(l)).join('')) : ''}
+      ${feitos.length ? grupo('~feitos', entra ? 'RECEBIDOS' : 'PAGOS', sinalV(soma(feitos)), feitos.map(({ l }) => linhaItem(l, n, { comData: true })).join('')) : ''}
+      ${comp.length ? grupo('~cartao', `NO CARTÃO · FATURA ${mesNome(filtro.mes).toUpperCase()}`, sinalV(soma(comp)), comp.map(({ l }) => linhaItem(l, n, { comData: true })).join('')) : ''}
+      ${itens.length ? '' : `<p class="vazio">Nada lançado em ${esc(nomeCat)} neste mês.</p>`}`;
+  } else if (filtro.aba === 'pend') {
     const rec = pendentes.filter(({ l }) => l.tipo === 'receita').sort(alfabetica);
     const pag = pendentes.filter(({ l }) => l.tipo !== 'receita').sort(alfabetica);
     corpo = `<div class="resumo2"><div><span class="rot">A receber</span><b class="verde">+ ${num(soma(rec))}</b></div><div><span class="rot">A pagar</span><b class="verm">− ${num(soma(pag))}</b></div></div>
@@ -82,7 +102,7 @@ export default function lancamentos(ctx) {
 
   const chips = [
     filtro.conta && `<button data-limpar="conta">${esc(n.conta.get(filtro.conta)?.nome || 'Conta')} ✕</button>`,
-    filtro.cat && `<button data-limpar="cat">${esc(n.cat.get(filtro.cat)?.nome || 'Categoria')} ✕</button>`,
+    filtro.cat && `<button data-limpar="cat">${esc(nomeCat)} ✕</button>`,
   ].filter(Boolean).join('');
 
   const html = `
@@ -91,7 +111,7 @@ export default function lancamentos(ctx) {
     ${filtro.buscando ? `<label class="busca">${icone.busca()}<input type="search" data-busca placeholder="Buscar pela descrição" value="${esc(filtro.busca)}" aria-label="Buscar pela descrição"></label>` : ''}
     ${seletorMes(filtro.mes, D.mesesDisponiveis(d, atual), atual)}
     ${chips ? `<div class="filtros-ativos">${chips}</div>` : ''}
-    ${segmentado([['pend', `Pendentes${pendentes.length ? ` <span class="qtd">${pendentes.length}</span>` : ''}`], ['feitos', 'Realizados'], ['cartao', 'Cartão']], filtro.aba, 'data-aba', 'Situação')}
+    ${segmentado([...(filtro.cat ? [['todos', 'Tudo']] : []), ['pend', `Pendentes${pendentes.length ? ` <span class="qtd">${pendentes.length}</span>` : ''}`], ['feitos', 'Realizados'], ['cartao', 'Cartão']], filtro.aba, 'data-aba', 'Situação')}
     <div class="grupos">${corpo}</div>`;
 
   return {
@@ -99,7 +119,7 @@ export default function lancamentos(ctx) {
     montar(raiz) {
       ligarSeletorMes(raiz, filtro.mes, (m) => { filtro.mes = m; ctx.recarregar(); });
       raiz.querySelectorAll('[data-aba]').forEach((b) => (b.onclick = () => { filtro.aba = b.dataset.aba; ctx.recarregar(); }));
-      raiz.querySelectorAll('[data-limpar]').forEach((b) => (b.onclick = () => { filtro[b.dataset.limpar] = ''; ctx.recarregar(); }));
+      raiz.querySelectorAll('[data-limpar]').forEach((b) => (b.onclick = () => { filtro[b.dataset.limpar] = ''; if (b.dataset.limpar === 'cat') { filtro.catTipo = null; if (filtro.aba === 'todos') filtro.aba = 'pend'; } ctx.recarregar(); }));
       raiz.querySelectorAll('.item[data-id]').forEach((b) => (b.onclick = () => abrirDetalhe(ctx, b.dataset.id)));
       raiz.querySelectorAll('[data-baixa]').forEach((b) => (b.onclick = () => {
         const id = b.dataset.baixa;
@@ -126,7 +146,11 @@ export default function lancamentos(ctx) {
           <div class="campo sel"><label for="fk">Categoria</label><select id="fk" data-f="cat">${op('', 'Todas as categorias', !filtro.cat)}${cats.map((c) => op(c.id, `${c.nome} (${c.tipo})`, c.id === filtro.cat)).join('')}</select></div>
           <p class="nota">Com uma conta escolhida, “Realizados” mostra o saldo da conta no fim de cada dia.</p>
           <button class="btn" data-ok>Aplicar</button>`);
-        f.el.querySelector('[data-ok]').onclick = () => { filtro.conta = f.el.querySelector('#fc').value; filtro.cat = f.el.querySelector('#fk').value; f.fechar(); ctx.recarregar(); };
+        f.el.querySelector('[data-ok]').onclick = () => {
+          const cat = f.el.querySelector('#fk').value;
+          if (cat !== filtro.cat) { filtro.catTipo = null; if (cat && !filtro.cat) filtro.aba = 'todos'; }
+          filtro.conta = f.el.querySelector('#fc').value; filtro.cat = cat; f.fechar(); ctx.recarregar();
+        };
       };
     },
   };

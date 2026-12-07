@@ -617,6 +617,23 @@ export function itensDaLista(d) {
   return [...d.lancamentos, ...faturas, ...cartao];
 }
 
+/**
+ * Tudo o que compõe uma categoria no mês, com a mesma conta do Planejar ("Para onde foi" / "De onde veio"):
+ * despesas e receitas do mês (pagas ou em aberto, sem pagamento de fatura) e compras da fatura que vence no mês.
+ * cat '~sem' = sem categoria; tipo 'despesa' | 'receita' limita ao bloco de onde veio o toque.
+ */
+export function lancamentosDaCategoria(d, mes, cat, tipo = null) {
+  const bate = (l) => (cat === '~sem' ? !l.categoria : l.categoria === cat);
+  const cartoes = new Map((d.cartoes || []).map((c) => [c.id, c]));
+  return itensDaLista(d).filter((l) => {
+    if (mesDoLanc(l) !== mes || !bate(l)) return false;
+    if (l.tipo === 'cartao') { const c = cartoes.get(l.cartao_id); return tipo !== 'receita' && Boolean(c) && mes >= controleDesde(c); }
+    if (l.tipo === 'despesa') return tipo !== 'receita' && !l.fatura_cartao;
+    if (l.tipo === 'receita') return tipo !== 'despesa';
+    return false;
+  });
+}
+
 /** Categorias ordenadas pelas mais usadas (para os chips do formulário). Arquivadas ficam de fora, exceto `manterId`. */
 export function categoriasPorUso(d, tipo, manterId = null) {
   const uso = new Map();

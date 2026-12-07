@@ -2,6 +2,7 @@ import { esc, icone } from '../ui.js';
 import { seletorMes, ligarSeletorMes, abasLink } from './comum.js';
 import { reais, mesAtual, mesNome, mesLongo, dataBR } from '../format.js';
 import * as D from '../domain.js';
+import { mostrarCategoria } from './lancamentos.js';
 import { badgeCat, corCat, barrasMeses, ajuda, ligarAjudas } from '../visual.js';
 
 let mesEscolhido = null;
@@ -23,11 +24,12 @@ export default function mes(ctx) {
   const pct = (a, b) => (b ? Math.max(0, Math.min(100, Math.round((a / b) * 100))) : 0);
   const pctTxt = (p) => `${Math.round(p * 100)}%`;
 
-  const blocoCategorias = (titulo, lista, rotulo, vazio) => {
+  const blocoCategorias = (titulo, lista, rotulo, vazio, tipo) => {
     const tot = lista.reduce((s, c) => s + c.valor, 0);
     return `<section class="card" aria-label="${titulo}"><div class="linha-tit"><h2>${titulo}</h2><b>${reais(tot)}</b></div>
       ${lista.length ? `<div class="pilha" role="img" aria-label="${rotulo}">${lista.map((c) => `<i style="width:${(c.valor / tot) * 100}%;background:${corCat(catPorId.get(c.id))}"></i>`).join('')}</div>
-      <div>${lista.map((c) => `<div class="cat-row"><span class="q" style="background:${corCat(catPorId.get(c.id))}"></span><span class="n">${esc(c.nome)}</span><span class="p">${pctTxt(c.pct)}</span><span class="v">${reais(c.valor)}</span></div>`).join('')}</div>`
+      <div>${lista.map((c) => `<button class="cat-row" data-cat="${esc(c.id || '~sem')}" data-tipo="${tipo}" aria-label="Ver lançamentos de ${esc(c.nome)}"><span class="q" style="background:${corCat(catPorId.get(c.id))}"></span><span class="n">${esc(c.nome)}</span><span class="p">${pctTxt(c.pct)}</span><span class="v">${reais(c.valor)}</span><span class="seta-d">${icone.dir()}</span></button>`).join('')}</div>
+      <p class="nota" style="margin:6px 0 0">Toque numa categoria para ver o que foi lançado nela.</p>`
       : `<p class="vazio">${vazio}</p>`}</section>`;
   };
 
@@ -46,8 +48,8 @@ export default function mes(ctx) {
       <div class="dois-mini" data-bloco="saldo"><div><span class="rot">Efetuado (recebido − pago)</span><b class="${cor(r.saldoEfetuado)}">${reais(r.saldoEfetuado)}</b></div>
         <div><span class="rot">Previsto (a receber − a pagar)</span><b class="${cor(r.saldoPrevisto)}">${reais(r.saldoPrevisto)}</b></div></div>
     </section>
-    ${blocoCategorias('Para onde foi', cats, 'Despesas por categoria', 'Sem despesas neste mês. Quando você lançar uma despesa, ela aparece aqui por categoria.')}
-    ${blocoCategorias('De onde veio', recs, 'Receitas por categoria', 'Sem receitas neste mês. Quando você lançar uma receita, ela aparece aqui por categoria.')}
+    ${blocoCategorias('Para onde foi', cats, 'Despesas por categoria', 'Sem despesas neste mês. Quando você lançar uma despesa, ela aparece aqui por categoria.', 'despesa')}
+    ${blocoCategorias('De onde veio', recs, 'Receitas por categoria', 'Sem receitas neste mês. Quando você lançar uma receita, ela aparece aqui por categoria.', 'receita')}
     <section class="card" aria-label="Limites por categoria">
       <div class="linha-tit"><h2>Limites por categoria</h2>${ajuda('meta')}</div>
       ${metas.length ? metas.map((m) => `<div class="meta-linha" data-meta="${esc(m.id)}"><div class="r"><span class="cnome">${badgeCat(catPorId.get(m.id))}${esc(m.nome)}</span><span>${reais(m.gasto)} <span class="rot">de ${reais(m.meta)}</span></span></div>
@@ -75,6 +77,7 @@ export default function mes(ctx) {
     montar(raiz) {
       ligarSeletorMes(raiz, mesEscolhido, (m) => { mesEscolhido = m; ctx.recarregar(); });
       ligarAjudas(raiz);
+      raiz.querySelectorAll('.cat-row[data-cat]').forEach((b) => (b.onclick = () => { mostrarCategoria(mesEscolhido, b.dataset.cat, b.dataset.tipo); ctx.ir('lancamentos'); }));
     },
   };
 }
